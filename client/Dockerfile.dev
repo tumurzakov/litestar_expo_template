@@ -1,32 +1,27 @@
-# Development Dockerfile for Flutter web with hot reload
-FROM ghcr.io/cirruslabs/flutter:stable
+# Development Dockerfile for Expo web with hot reload
+FROM node:20-alpine
 
 WORKDIR /app
 
 # Install dependencies
-RUN apt-get update && apt-get install -y \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache git
 
-# Copy pubspec files first for better caching
-COPY pubspec.yaml pubspec.lock* ./
+# Copy package files
+COPY package*.json ./
+COPY app.json ./
 
-# Create lib/generated directory structure
-RUN mkdir -p lib/generated
+# Install dependencies
+RUN npm install
 
-# Copy generated API client (will fail if not present, but that's OK - mounted as volume)
-COPY lib/generated lib/generated
+# Install web dependencies and navigation dependencies
+RUN npm install react-dom@19.1.0 react-native-web@^0.21.0 react-native-screens react-native-safe-area-context --legacy-peer-deps
 
-# Get dependencies
-RUN flutter pub get
+# Copy source code (will be mounted as volume)
+COPY . .
 
-# Configure web platform if not already configured
-RUN if [ ! -d "web" ]; then flutter create . --platforms web; fi
+# Expose Expo dev server port
+EXPOSE 8081
 
-# Expose Flutter web server port (80 inside container, nginx will proxy from 8080)
-EXPOSE 80
-
-# Run Flutter dev server with hot reload
-# Note: Source code is mounted as volume, so changes will trigger hot reload
-CMD ["flutter", "run", "-d", "web-server", "--web-port=8080", "--web-hostname=0.0.0.0", "--hot"]
-
+# Start Expo dev server
+# Use 'lan' host mode to allow access from other containers
+CMD ["npx", "expo", "start", "--web", "--port", "8081", "--host", "lan"]

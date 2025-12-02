@@ -76,27 +76,28 @@ services:
       retries: 5
       start_period: 30s
 
-  # Flutter dev server (internal, not exposed directly)
-  flutter-dev:
+  # Expo dev server (internal, not exposed directly)
+  expo-dev:
     build:
       context: ./client
       dockerfile: Dockerfile.dev
-    container_name: timcrm_flutter_dev
+    container_name: timcrm_expo_dev
     volumes:
-      - ./client/lib:/app/lib
-      - ./client/pubspec.yaml:/app/pubspec.yaml
-      - ./client/pubspec.lock:/app/pubspec.lock
-      - ./client/web:/app/web
-      - ./client/lib/generated:/app/lib/generated
+      - ./client/src:/app/src
+      - ./client/App.tsx:/app/App.tsx
+      - ./client/package.json:/app/package.json
+      - ./client/package-lock.json:/app/package-lock.json
+      - ./client/app.json:/app/app.json
+      - ./client/tsconfig.json:/app/tsconfig.json
+      - ./client/src/generated:/app/src/generated
     networks:
       - timcrm_network
     environment:
-      - FLUTTER_WEB_PORT=80
-      - FLUTTER_WEB_HOSTNAME=0.0.0.0
-    ports:
-      - "80:8080"
+      - EXPO_PUBLIC_API_URL=http://localhost:8080/api
+    expose:
+      - "8081"
 
-  # Nginx reverse proxy for Flutter dev server + API
+  # Nginx reverse proxy for Expo dev server + API
   frontend:
     image: nginx:alpine
     container_name: timcrm_frontend
@@ -104,7 +105,7 @@ services:
       - ./client/nginx-dev.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - backend
-      - flutter-dev
+      - expo-dev
     networks:
       - timcrm_network
     ports:

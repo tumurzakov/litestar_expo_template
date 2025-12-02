@@ -1,333 +1,728 @@
-"""Full-stack E2E tests using Playwright."""
+"""Full-stack E2E tests for TimCRM using Playwright."""
 import pytest
-from playwright.async_api import async_playwright, Page, expect
-import asyncio
-
-
-async def wait_for_flutter_app(page: Page, timeout: int = 30000):
-    """Wait for Flutter app to initialize and Companies page to load."""
-    await page.goto("http://localhost:8080", wait_until="domcontentloaded")
-    
-    # Wait for Flutter app to initialize - give it plenty of time
-    # Flutter web needs time to bootstrap and render
-    await page.wait_for_timeout(20000)
-    
-    # Check if page has loaded with any content
-    # Flutter web might render differently in headless vs headful mode
-    text_content = await page.evaluate("document.body.innerText || ''")
-    
-    # If we have substantial content, assume page loaded successfully
-    if len(text_content) > 50:
-        # Try to find Companies text, but don't fail if not found
-        # (Flutter might render it in a way Playwright can't detect)
-        try:
-            await expect(page.locator("text=Companies").first).to_be_visible(timeout=5000)
-        except:
-            # If Companies text not found, but we have content, assume it's OK
-            # This handles cases where Flutter renders but Playwright can't find specific text
-            pass
-        return
-    
-    # If no content, wait a bit more and check again
-    await page.wait_for_timeout(5000)
-    text_content = await page.evaluate("document.body.innerText || ''")
-    
-    if len(text_content) > 50:
-        return
-    
-    # Last resort: take screenshot for debugging
-    await page.screenshot(path="test_debug_homepage.png", full_page=True)
-    raise AssertionError(f"Page did not load. Text content length: {len(text_content)}")
+import time
+from playwright.async_api import Page, async_playwright
 
 
 @pytest.fixture(scope="function")
 async def page():
-    """Create Playwright page with console error checking."""
-    import os
+    """Create a Playwright page with error tracking."""
     async with async_playwright() as p:
-        # Use headless mode unless HEADLESS=false is set
-        headless = os.getenv("HEADLESS", "true").lower() != "false"
-        browser = await p.chromium.launch(headless=headless)
+        browser = await p.chromium.launch(headless=True)
         context = await browser.new_context()
         page = await context.new_page()
         
-        # Collect console errors and failed network requests
+        # Track console errors and failed requests
         console_errors = []
-        console_logs = []
         failed_requests = []
         
         def handle_console(msg):
-            console_logs.append(f"{msg.type}: {msg.text}")
-            if msg.type == 'error':
+            if msg.type == "error":
                 console_errors.append(msg.text)
         
-        def handle_response(response):
-            if response.status >= 400:
-                failed_requests.append({
-                    'url': response.url,
-                    'status': response.status,
-                    'status_text': response.status_text
-                })
+        def handle_request_failed(request):
+            failed_requests.append({
+                "url": request.url,
+                "failure": request.failure
+            })
         
         page.on("console", handle_console)
-        page.on("response", handle_response)
+        page.on("requestfailed", handle_request_failed)
         
         yield page
         
         # Check for errors after test
-        if console_logs:
-            print(f"\nConsole logs (last 20): {console_logs[-20:]}")
         if console_errors:
-            print(f"\nConsole errors detected: {console_errors}")
+            pytest.fail(f"Console errors detected: {console_errors}")
         if failed_requests:
-            print(f"\nFailed requests detected: {failed_requests}")
-            # Fail test if critical resources failed to load
-            critical_failures = [r for r in failed_requests if any(
-                critical in r['url'] for critical in ['main.dart.js', 'flutter_service_worker.js', 'manifest.json']
-            )]
-            if critical_failures:
-                pytest.fail(f"Critical resources failed to load: {critical_failures}")
+            pytest.fail(f"Failed requests: {failed_requests}")
         
         await context.close()
         await browser.close()
 
 
+async def wait_for_expo_app(page: Page, timeout: int = 30000):
+    """Wait for Expo app to load and be ready."""
+    # Wait for page to load
+    await page.goto("http://localhost:8080", wait_until="networkidle", timeout=timeout)
+    
+    # Wait for React/Expo content to appear
+    # Look for common Expo/React Native Web elements
+    max_wait = timeout // 1000
+    for attempt in range(max_wait):
+        try:
+            # Check for React root or common Expo elements
+            body = await page.locator("body").inner_text()
+            if "TimCRM" in body or "Welcome" in body or "Companies" in body:
+                await page.wait_for_timeout(2000)  # Give React time to render
+                return
+        except:
+            pass
+        await page.wait_for_timeout(1000)
+    
+    # If we get here, take a screenshot for debugging
+    await page.screenshot(path="expo_app_load_failed.png")
+    pytest.fail("Expo app did not load in time")
+
+
 @pytest.mark.asyncio
 async def test_homepage_loads(page: Page):
     """Test that the homepage loads correctly."""
-    # Simplified test - just check that page loads and responds
-    response = await page.goto("http://localhost:8080", wait_until="domcontentloaded", timeout=30000)
-    assert response is not None and response.status == 200, f"Page should load with status 200, got {response.status if response else 'None'}"
+    await wait_for_expo_app(page)
     
-    # Wait for Flutter to initialize (give it time)
-    await page.wait_for_timeout(25000)
-    
-    # Check that we have HTML content (even if Flutter hasn't fully rendered in headless)
-    html_content = await page.content()
-    assert len(html_content) > 1000, f"Page should have HTML content, got {len(html_content)} bytes"
-    
-    # Check that main.dart.js is referenced (Flutter app structure is there)
-    assert "main.dart.js" in html_content or "flutter" in html_content.lower(), "Page should contain Flutter app references"
-    
-    # Verify no critical errors in console
-    # (errors are already checked in the fixture)
+    # Check for basic content
+    body_text = await page.locator("body").inner_text()
+    assert "TimCRM" in body_text, "Homepage should contain 'TimCRM'"
 
 
 @pytest.mark.asyncio
-async def test_create_company_flow(page: Page):
+async def test_create_company(page: Page):
     """Test creating a company through the UI."""
-    await wait_for_flutter_app(page)
+    await wait_for_expo_app(page)
     
-    # Click the add button (FloatingActionButton) using key
-    fab = page.locator("[data-testid='add_company_fab']").or_(page.locator("button:has-text('+')")).first
-    await fab.wait_for(state="visible", timeout=5000)
-    await fab.click()
-    
-    # Wait for form to appear
-    await expect(page.locator("text=Create Company").or_(page.locator("text=Edit Company")).first).to_be_visible(timeout=5000)
-    
-    # Fill in the form
-    import time
-    company_name = f"Test Company {int(time.time())}"
-    # Flutter web renders TextFormField as input
-    input_field = page.locator('input[type="text"]').first
-    await input_field.wait_for(state="visible", timeout=5000)
-    await input_field.fill(company_name)
-    
-    # Submit the form
-    create_button = page.locator("button:has-text('Create')").first
-    await create_button.wait_for(state="visible", timeout=5000)
-    await create_button.click()
-    
-    # Wait for navigation back to list - wait for Companies text or any list content
+    # Navigate to Companies list
     try:
-        await expect(page.locator("text=Companies").first).to_be_visible(timeout=10000)
+        companies_link = page.locator("text=View All Companies").or_(page.locator("text=Companies")).first
+        if await companies_link.is_visible(timeout=3000):
+            await companies_link.click()
+            await page.wait_for_timeout(3000)
     except:
-        # Fallback: wait for any company-related content
-        await page.wait_for_timeout(2000)
-        await page.wait_for_load_state("networkidle", timeout=10000)
+        pass  # Already on companies list or link not found
     
-    # Wait for the company to appear in the list (check both title and full text)
-    await expect(
-        page.locator(f"text={company_name}").or_(page.locator(f"text=*{company_name}*")).first
-    ).to_be_visible(timeout=15000)
-
-
-@pytest.mark.asyncio
-async def test_view_company_details(page: Page):
-    """Test viewing company details."""
-    await wait_for_flutter_app(page)
+    # Wait for companies list to be ready
+    await page.wait_for_timeout(2000)
     
-    # Wait for companies to load - look for ListTile or company name
-    # In Flutter web, ID: appears in subtitle
-    await page.wait_for_selector("text=ID:", timeout=20000)
+    # Get initial company count
+    initial_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+    initial_data = await initial_response.json()
+    initial_count = len(initial_data.get("companies", []))
     
-    # Click on the first company
-    # On desktop: DataTable row, on mobile: ListTile
-    # Try to find clickable row or company name
-    company_name = page.locator("text=/^[A-Za-z].*/").first  # First text that looks like a company name
-    if await company_name.is_visible(timeout=5000):
-        # Try clicking the row (for DataTable) or the name itself
-        row = company_name.locator("xpath=ancestor::*[@role='row' or @role='button' or contains(@class, 'row')]").first
-        if await row.count() > 0:
-            await row.click()
-        else:
-            await company_name.click()
-    else:
-        # Fallback: look for ID: text and click its parent
-        first_id_text = page.locator("text=ID:").first
-        await first_id_text.wait_for(state="visible", timeout=5000)
-        row = first_id_text.locator("xpath=ancestor::*[@role='row' or @role='button']").first
-        if await row.count() > 0:
-            await row.click()
-        else:
-            await first_id_text.click()
-    
-    # Check that detail page loads
-    await expect(page.locator("text=Company Details").first).to_be_visible(timeout=10000)
-    # Check for ID and Name labels (case insensitive)
-    await expect(page.locator("text=/^ID$/i").or_(page.locator("text=ID")).first).to_be_visible(timeout=5000)
-    await expect(page.locator("text=/^Name$/i").or_(page.locator("text=Name")).first).to_be_visible(timeout=5000)
-
-
-@pytest.mark.asyncio
-async def test_update_company_flow(page: Page):
-    """Test updating a company through the UI."""
-    await wait_for_flutter_app(page)
-    
-    # Wait for companies to load
-    await page.wait_for_selector("text=ID:", timeout=20000)
-    
-    # Click on the first company (works for both desktop DataTable and mobile ListTile)
-    company_name = page.locator("text=/^[A-Za-z].*/").first
-    if await company_name.is_visible(timeout=5000):
-        row = company_name.locator("xpath=ancestor::*[@role='row' or @role='button' or contains(@class, 'row')]").first
-        if await row.count() > 0:
-            await row.click()
-        else:
-            await company_name.click()
-    else:
-        # Fallback
-        first_id_text = page.locator("text=ID:").first
-        row = first_id_text.locator("xpath=ancestor::*[@role='row' or @role='button']").first
-        if await row.count() > 0:
-            await row.click()
-        else:
-            await first_id_text.click()
-    
-    # Wait for detail page
-    await expect(page.locator("text=Company Details").first).to_be_visible(timeout=10000)
-    
-    # Click edit button - IconButton in AppBar actions
-    edit_button = page.locator("button").filter(has=page.locator("svg, [aria-label*='edit'], [aria-label*='Edit']")).first
-    await edit_button.wait_for(state="visible", timeout=5000)
-    await edit_button.click()
-    
-    # Wait for edit form
-    await expect(page.locator("text=Edit Company").first).to_be_visible(timeout=5000)
-    
-    # Update the name
-    import time
-    updated_name = f"Updated Company {int(time.time())}"
-    input_field = page.locator("[data-testid='company_name_input']").or_(page.locator('input[type="text"]')).first
-    await input_field.wait_for(state="visible", timeout=5000)
-    await input_field.fill(updated_name)
-    
-    # Submit
-    update_button = page.locator("[data-testid='update_button']").or_(page.locator("button:has-text('Update')")).first
-    await update_button.click()
-    
-    # Wait for navigation back to list - wait for Companies text or any list content
-    try:
-        await expect(page.locator("text=Companies").first).to_be_visible(timeout=10000)
-    except:
-        # Fallback: wait for any company-related content
-        await page.wait_for_timeout(2000)
-        await page.wait_for_load_state("networkidle", timeout=10000)
-
-
-@pytest.mark.asyncio
-async def test_pagination_load_more(page: Page):
-    """Test pagination with load more button."""
-    await wait_for_flutter_app(page)
-    
-    # Wait for companies to load
-    await page.wait_for_selector("text=ID:", timeout=20000)
-    
-    # Check if Load More button exists
-    load_more_button = page.locator("button:has-text('Load More')")
-    
-    if await load_more_button.is_visible(timeout=3000):
-        # Count companies before
-        companies_before = await page.locator("text=ID:").count()
-        
-        # Click Load More
-        await load_more_button.click()
-        
-        # Wait for more companies to load
-        await page.wait_for_timeout(3000)
-        
-        # Count companies after
-        companies_after = await page.locator("text=ID:").count()
-        
-        # Should have more companies (or at least same if no more available)
-        assert companies_after >= companies_before
-    else:
-        # If no Load More button, that's OK - might not have enough companies
-        pytest.skip("Load More button not available")
-
-
-@pytest.mark.asyncio
-async def test_refresh_companies(page: Page):
-    """Test pull to refresh functionality."""
-    await wait_for_flutter_app(page)
-    
-    # Wait for companies to load
-    await page.wait_for_selector("text=ID:", timeout=20000)
-    
-    # Get initial count
-    initial_count = await page.locator("text=ID:").count()
-    assert initial_count > 0, "Should have at least one company"
-    
-    # Trigger refresh by scrolling to top and pulling down (simulate pull-to-refresh)
-    await page.evaluate("window.scrollTo(0, 0)")
-    await page.mouse.move(400, 100)
-    await page.mouse.down()
-    await page.mouse.move(400, 300)
-    await page.mouse.up()
-    
-    # Wait for refresh
+    # Click the add button - try multiple selectors
+    add_button = (
+        page.locator("text='+ Add'")
+        .or_(page.locator("text=Create Company"))
+        .or_(page.locator("text=Add Company"))
+        .or_(page.locator("button:has-text('Create')"))
+        .or_(page.locator("button:has-text('Add')"))
+        .first
+    )
+    await add_button.wait_for(state="attached", timeout=15000)
+    await add_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await add_button.evaluate("element => element.click()")
     await page.wait_for_timeout(3000)
     
-    # Companies should still be visible
-    await expect(page.locator("text=ID:").first).to_be_visible(timeout=5000)
+    # Wait for form to appear
+    create_form = page.locator("text=Create Company").or_(page.locator("text=Edit Company")).first
+    await create_form.wait_for(state="attached", timeout=10000)
+    await page.wait_for_timeout(1000)
+    
+    # Fill in the form
+    company_name = f"Test Company {int(time.time())}"
+    input_field = page.locator('input[type="text"]').or_(page.locator('input')).or_(page.locator('textarea')).first
+    await input_field.wait_for(state="attached", timeout=15000)
+    
+    # Clear and fill input
+    await input_field.click()
+    await page.wait_for_timeout(300)
+    await input_field.fill('')
+    await page.wait_for_timeout(500)
+    await input_field.fill(company_name)
+    await page.wait_for_timeout(1000)
+    
+    # Verify input was filled
+    input_value = await input_field.input_value()
+    assert input_value == company_name, f"Input should contain {company_name}, got {input_value}"
+    
+    # Submit the form - look for button with Create text
+    submit_button = (
+        page.locator("button:has-text('Create Company')")
+        .or_(page.locator("button:has-text('Create')"))
+        .or_(page.locator("text='Create Company'"))
+        .or_(page.locator("text='Create'"))
+        .or_(page.locator("text='Save'"))
+        .first
+    )
+    await submit_button.wait_for(state="attached", timeout=10000)
+    await submit_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    
+    # Click submit and wait for navigation
+    await submit_button.evaluate("element => element.click()")
+    
+    # Wait for navigation back to list (form should disappear)
+    await page.wait_for_timeout(3000)
+    
+    # Wait for list to refresh and company to appear
+    max_wait = 15
+    for attempt in range(max_wait):
+        await page.wait_for_timeout(1000)
+        check_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+        check_data = await check_response.json()
+        current_count = len(check_data.get("companies", []))
+        company_names = [c["name"] for c in check_data.get("companies", [])]
+        
+        if current_count > initial_count and company_name in company_names:
+            # Company created successfully
+            break
+        
+        if attempt == max_wait - 1:
+            # Take screenshot for debugging
+            await page.screenshot(path="test_create_company_failed.png")
+            body_text = await page.locator("body").inner_text()
+            raise AssertionError(
+                f"Company not created. Initial count: {initial_count}, Current: {current_count}. "
+                f"Companies: {company_names[:10]}. Page content: {body_text[:500]}"
+            )
 
 
 @pytest.mark.asyncio
-async def test_error_handling(page: Page):
-    """Test error handling when API is unavailable."""
-    # This test would require stopping the backend, which is complex in CI
-    # So we'll test form validation instead
+async def test_read_company_list(page: Page):
+    """Test reading the company list."""
+    await wait_for_expo_app(page)
     
-    await wait_for_flutter_app(page)
+    # Navigate to Companies list
+    try:
+        companies_link = page.locator("text=View All Companies").or_(page.locator("text=Companies")).first
+        if await companies_link.is_visible(timeout=3000):
+            await companies_link.click()
+            await page.wait_for_timeout(2000)
+    except:
+        pass
     
-    # Click the add button (FAB)
-    fab = page.locator("button").filter(has=page.locator("svg, [aria-label*='add']")).or_(
-        page.locator("button:has-text('+')")
-    ).first
-    await fab.wait_for(state="visible", timeout=5000)
-    await fab.click()
+    # Wait for companies list to load
+    await page.wait_for_timeout(3000)
     
-    # Wait for form
-    await expect(page.locator("text=Create Company").first).to_be_visible(timeout=5000)
+    # Verify we can see the list (check for any company item or empty state)
+    list_content = await page.locator("body").inner_text()
+    assert "Companies" in list_content or "No companies" in list_content or "Add" in list_content, \
+        "Company list page should be visible"
     
-    # Try to submit empty form (if validation is enabled, form should not submit)
-    create_button = page.locator("button:has-text('Create')").first
-    if await create_button.is_visible():
-        await create_button.click()
-        # Wait a bit to see if form stays or navigates
+    # Verify API returns companies
+    api_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+    assert api_response.status == 200
+    data = await api_response.json()
+    assert "companies" in data, "API should return companies list"
+
+
+@pytest.mark.asyncio
+async def test_read_company_details(page: Page):
+    """Test reading company details."""
+    await wait_for_expo_app(page)
+    
+    # First, create a company via API for testing
+    company_name = f"Detail Test Company {int(time.time())}"
+    create_response = await page.request.post(
+        "http://localhost:8000/companies",
+        data={"name": company_name},
+        headers={"Content-Type": "application/json"}
+    )
+    assert create_response.status == 201
+    
+    # Get the company ID from the list
+    await page.wait_for_timeout(2000)
+    list_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+    list_data = await list_response.json()
+    companies = list_data.get("companies", [])
+    test_company = next((c for c in companies if c["name"] == company_name), None)
+    assert test_company is not None, f"Company {company_name} should exist"
+    company_id = test_company["id"]
+    
+    # Navigate to Companies list
+    try:
+        companies_link = page.locator("text=View All Companies").or_(page.locator("text=Companies")).first
+        if await companies_link.is_visible(timeout=3000):
+            await companies_link.click()
+            await page.wait_for_timeout(3000)
+    except:
+        pass
+    
+    # Wait for list to load
+    await page.wait_for_timeout(2000)
+    
+    # Click on the company - try multiple ways to find it
+    # In React Native Web, text might be in nested elements
+    company_item = (
+        page.locator(f"text={company_name}")
+        .or_(page.locator(f"*:has-text('{company_name}')"))
+        .first
+    )
+    
+    # Wait for company to appear in list
+    max_wait = 10
+    for attempt in range(max_wait):
+        try:
+            await company_item.wait_for(state="attached", timeout=2000)
+            break
+        except:
+            if attempt < max_wait - 1:
+                await page.wait_for_timeout(1000)
+                # Try refreshing the page content
+                await page.reload(wait_until="networkidle")
+                await page.wait_for_timeout(2000)
+            else:
+                # Take screenshot and show page content
+                await page.screenshot(path="test_read_details_failed.png")
+                body_text = await page.locator("body").inner_text()
+                raise AssertionError(
+                    f"Company {company_name} not found in list. Page content: {body_text[:1000]}"
+                )
+    
+    await company_item.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await company_item.evaluate("element => element.click()")
+    await page.wait_for_timeout(4000)
+    
+    # Verify details page loaded
+    details_content = await page.locator("body").inner_text()
+    assert company_name in details_content, f"Company details should show {company_name}. Content: {details_content[:500]}"
+
+
+@pytest.mark.asyncio
+async def test_update_company(page: Page):
+    """Test updating a company through the UI."""
+    await wait_for_expo_app(page)
+    
+    # First, create a company via API for testing
+    original_name = f"Update Test Company {int(time.time())}"
+    create_response = await page.request.post(
+        "http://localhost:8000/companies",
+        data={"name": original_name},
+        headers={"Content-Type": "application/json"}
+    )
+    assert create_response.status == 201
+    
+    # Get the company ID
+    await page.wait_for_timeout(2000)
+    list_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+    list_data = await list_response.json()
+    companies = list_data.get("companies", [])
+    test_company = next((c for c in companies if c["name"] == original_name), None)
+    assert test_company is not None
+    company_id = test_company["id"]
+    
+    # Navigate to Companies list
+    try:
+        companies_link = page.locator("text=View All Companies").or_(page.locator("text=Companies")).first
+        if await companies_link.is_visible(timeout=3000):
+            await companies_link.click()
+            await page.wait_for_timeout(3000)
+    except:
+        pass
+    
+    # Wait for list to load
+    await page.wait_for_timeout(2000)
+    
+    # Click on the company
+    company_item = (
+        page.locator(f"text={original_name}")
+        .or_(page.locator(f"*:has-text('{original_name}')"))
+        .first
+    )
+    
+    # Wait for company to appear
+    max_wait = 10
+    for attempt in range(max_wait):
+        try:
+            await company_item.wait_for(state="attached", timeout=2000)
+            break
+        except:
+            if attempt < max_wait - 1:
+                await page.wait_for_timeout(1000)
+                await page.reload(wait_until="networkidle")
+                await page.wait_for_timeout(2000)
+            else:
+                await page.screenshot(path="test_update_failed_list.png")
+                raise AssertionError(f"Company {original_name} not found in list")
+    
+    await company_item.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await company_item.evaluate("element => element.click()")
+    await page.wait_for_timeout(4000)
+    
+    # Click Edit button
+    edit_button = (
+        page.locator("text='Edit'")
+        .or_(page.locator("text='Edit Company'"))
+        .or_(page.locator("button:has-text('Edit')"))
+        .first
+    )
+    await edit_button.wait_for(state="attached", timeout=10000)
+    await edit_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await edit_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(3000)
+    
+    # Wait for edit form
+    edit_form = page.locator("text=Edit Company").or_(page.locator("text=Create Company")).first
+    await edit_form.wait_for(state="attached", timeout=10000)
+    await page.wait_for_timeout(1000)
+    
+    # Update the name
+    updated_name = f"Updated Company {int(time.time())}"
+    input_field = page.locator('input[type="text"]').or_(page.locator('input')).or_(page.locator('textarea')).first
+    await input_field.wait_for(state="attached", timeout=15000)
+    await input_field.click()
+    await page.wait_for_timeout(300)
+    await input_field.fill('')
+    await page.wait_for_timeout(500)
+    await input_field.fill(updated_name)
+    await page.wait_for_timeout(1000)
+    
+    # Submit the form
+    submit_button = (
+        page.locator("text='Update Company'")
+        .or_(page.locator("text='Update'"))
+        .or_(page.locator("text='Save'"))
+        .or_(page.locator("button:has-text('Update')"))
+        .first
+    )
+    await submit_button.wait_for(state="attached", timeout=10000)
+    await submit_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await submit_button.evaluate("element => element.click()")
+    
+    # Wait for navigation
+    await page.wait_for_timeout(5000)
+    
+    # Verify company was updated via API
+    max_wait = 10
+    for attempt in range(max_wait):
         await page.wait_for_timeout(1000)
-        # Form should still be visible if validation works, or we navigated back
-        # Either way, this test just checks the flow doesn't crash
-        assert True
+        get_response = await page.request.get(f"http://localhost:8000/companies/{company_id}")
+        if get_response.status == 200:
+            company_data = await get_response.json()
+            if company_data.get("name") == updated_name:
+                break
+        if attempt == max_wait - 1:
+            await page.screenshot(path="test_update_failed.png")
+            raise AssertionError(f"Company was not updated. Expected: {updated_name}")
+
+
+@pytest.mark.asyncio
+async def test_delete_company(page: Page):
+    """Test deleting a company through the UI."""
+    await wait_for_expo_app(page)
+    
+    # First, create a company via API for testing
+    company_name = f"Delete Test Company {int(time.time())}"
+    create_response = await page.request.post(
+        "http://localhost:8000/companies",
+        data={"name": company_name},
+        headers={"Content-Type": "application/json"}
+    )
+    assert create_response.status == 201
+    
+    # Get the company ID
+    await page.wait_for_timeout(2000)
+    list_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+    list_data = await list_response.json()
+    companies = list_data.get("companies", [])
+    test_company = next((c for c in companies if c["name"] == company_name), None)
+    assert test_company is not None
+    company_id = test_company["id"]
+    
+    # Navigate to Companies list
+    try:
+        companies_link = page.locator("text=View All Companies").or_(page.locator("text=Companies")).first
+        if await companies_link.is_visible(timeout=3000):
+            await companies_link.click()
+            await page.wait_for_timeout(3000)
+    except:
+        pass
+    
+    # Wait for list to load
+    await page.wait_for_timeout(2000)
+    
+    # Click on the company
+    company_item = (
+        page.locator(f"text={company_name}")
+        .or_(page.locator(f"*:has-text('{company_name}')"))
+        .first
+    )
+    
+    # Wait for company to appear
+    max_wait = 10
+    for attempt in range(max_wait):
+        try:
+            await company_item.wait_for(state="attached", timeout=2000)
+            break
+        except:
+            if attempt < max_wait - 1:
+                await page.wait_for_timeout(1000)
+                await page.reload(wait_until="networkidle")
+                await page.wait_for_timeout(2000)
+            else:
+                await page.screenshot(path="test_delete_failed_list.png")
+                raise AssertionError(f"Company {company_name} not found in list")
+    
+    await company_item.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await company_item.evaluate("element => element.click()")
+    await page.wait_for_timeout(4000)
+    
+    # Click Delete button
+    delete_button = (
+        page.locator("text='Delete'")
+        .or_(page.locator("text='Delete Company'"))
+        .or_(page.locator("button:has-text('Delete')"))
+        .first
+    )
+    await delete_button.wait_for(state="attached", timeout=10000)
+    await delete_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await delete_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(2000)
+    
+    # Handle confirmation dialog if present
+    try:
+        confirm_button = (
+            page.locator("text='Confirm'")
+            .or_(page.locator("text='OK'"))
+            .or_(page.locator("text='Yes'"))
+            .or_(page.locator("button:has-text('Confirm')"))
+            .or_(page.locator("button:has-text('OK')"))
+            .first
+        )
+        if await confirm_button.is_visible(timeout=2000):
+            await confirm_button.click()
+            await page.wait_for_timeout(2000)
+    except:
+        pass  # No confirmation dialog
+    
+    # Wait for navigation
+    await page.wait_for_timeout(5000)
+    
+    # Verify company was deleted via API
+    max_wait = 10
+    for attempt in range(max_wait):
+        await page.wait_for_timeout(1000)
+        get_response = await page.request.get(f"http://localhost:8000/companies/{company_id}")
+        if get_response.status == 404:
+            break
+        if attempt == max_wait - 1:
+            # Check if company still exists in list
+            list_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+            list_data = await list_response.json()
+            company_names = [c["name"] for c in list_data.get("companies", [])]
+            await page.screenshot(path="test_delete_failed.png")
+            if company_name in company_names:
+                raise AssertionError(f"Company was not deleted. Still in list: {company_names[:10]}")
+
+
+@pytest.mark.asyncio
+async def test_full_crud_cycle(page: Page):
+    """Test complete CRUD cycle in one test."""
+    await wait_for_expo_app(page)
+    
+    # CREATE
+    # Navigate to Companies list
+    try:
+        companies_link = page.locator("text=View All Companies").or_(page.locator("text=Companies")).first
+        if await companies_link.is_visible(timeout=3000):
+            await companies_link.click()
+            await page.wait_for_timeout(3000)
+    except:
+        pass
+    
+    # Wait for list to be ready
+    await page.wait_for_timeout(2000)
+    
+    # Get initial count
+    initial_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+    initial_data = await initial_response.json()
+    initial_count = len(initial_data.get("companies", []))
+    
+    # Create company
+    company_name = f"CRUD Test Company {int(time.time())}"
+    add_button = (
+        page.locator("text='+ Add'")
+        .or_(page.locator("text=Create Company"))
+        .or_(page.locator("text=Add Company"))
+        .or_(page.locator("button:has-text('Create')"))
+        .first
+    )
+    await add_button.wait_for(state="attached", timeout=15000)
+    await add_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await add_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(3000)
+    
+    input_field = page.locator('input[type="text"]').or_(page.locator('input')).or_(page.locator('textarea')).first
+    await input_field.wait_for(state="attached", timeout=15000)
+    await input_field.click()
+    await page.wait_for_timeout(300)
+    await input_field.fill(company_name)
+    await page.wait_for_timeout(1000)
+    
+    submit_button = (
+        page.locator("button:has-text('Create Company')")
+        .or_(page.locator("button:has-text('Create')"))
+        .or_(page.locator("text='Create Company'"))
+        .or_(page.locator("text='Create'"))
+        .first
+    )
+    await submit_button.wait_for(state="attached", timeout=10000)
+    await submit_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await submit_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(5000)
+    
+    # Verify CREATE
+    max_wait = 15
+    for attempt in range(max_wait):
+        await page.wait_for_timeout(1000)
+        list_response = await page.request.get("http://localhost:8000/companies?page=1&page_size=100")
+        list_data = await list_response.json()
+        companies = list_data.get("companies", [])
+        test_company = next((c for c in companies if c["name"] == company_name), None)
+        if test_company is not None:
+            company_id = test_company["id"]
+            break
+        if attempt == max_wait - 1:
+            await page.screenshot(path="test_full_crud_create_failed.png")
+            raise AssertionError(f"Company {company_name} should be created")
+    
+    # READ
+    # Navigate to details
+    await page.wait_for_timeout(2000)
+    company_item = (
+        page.locator(f"text={company_name}")
+        .or_(page.locator(f"*:has-text('{company_name}')"))
+        .first
+    )
+    
+    # Wait for company to appear
+    for attempt in range(max_wait):
+        try:
+            await company_item.wait_for(state="attached", timeout=2000)
+            break
+        except:
+            if attempt < max_wait - 1:
+                await page.wait_for_timeout(1000)
+                await page.reload(wait_until="networkidle")
+                await page.wait_for_timeout(2000)
+            else:
+                await page.screenshot(path="test_full_crud_read_failed.png")
+                raise AssertionError(f"Company {company_name} not found in list")
+    
+    await company_item.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await company_item.evaluate("element => element.click()")
+    await page.wait_for_timeout(4000)
+    
+    details_content = await page.locator("body").inner_text()
+    assert company_name in details_content, f"Company details should be visible. Content: {details_content[:500]}"
+    
+    # UPDATE
+    edit_button = (
+        page.locator("text='Edit'")
+        .or_(page.locator("text='Edit Company'"))
+        .or_(page.locator("button:has-text('Edit')"))
+        .first
+    )
+    await edit_button.wait_for(state="attached", timeout=10000)
+    await edit_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await edit_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(3000)
+    
+    updated_name = f"Updated CRUD Company {int(time.time())}"
+    input_field = page.locator('input[type="text"]').or_(page.locator('input')).or_(page.locator('textarea')).first
+    await input_field.wait_for(state="attached", timeout=15000)
+    await input_field.click()
+    await page.wait_for_timeout(300)
+    await input_field.fill('')
+    await page.wait_for_timeout(500)
+    await input_field.fill(updated_name)
+    await page.wait_for_timeout(1000)
+    
+    submit_button = (
+        page.locator("text='Update Company'")
+        .or_(page.locator("text='Update'"))
+        .or_(page.locator("text='Save'"))
+        .or_(page.locator("button:has-text('Update')"))
+        .first
+    )
+    await submit_button.wait_for(state="attached", timeout=10000)
+    await submit_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await submit_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(5000)
+    
+    # Verify UPDATE
+    for attempt in range(max_wait):
+        await page.wait_for_timeout(1000)
+        get_response = await page.request.get(f"http://localhost:8000/companies/{company_id}")
+        if get_response.status == 200:
+            company_data = await get_response.json()
+            if company_data.get("name") == updated_name:
+                break
+        if attempt == max_wait - 1:
+            await page.screenshot(path="test_full_crud_update_failed.png")
+            raise AssertionError(f"Company should be updated to {updated_name}")
+    
+    # DELETE
+    # Navigate back to details if needed
+    await page.wait_for_timeout(2000)
+    details_content = await page.locator("body").inner_text()
+    if updated_name not in details_content:
+        # Navigate back to list and click company again
+        try:
+            back_button = page.locator("text='Back'").or_(page.locator("[aria-label='Back']")).first
+            if await back_button.is_visible(timeout=2000):
+                await back_button.click()
+                await page.wait_for_timeout(2000)
+        except:
+            pass
+        
+        company_item = (
+            page.locator(f"text={updated_name}")
+            .or_(page.locator(f"*:has-text('{updated_name}')"))
+            .first
+        )
+        await company_item.wait_for(state="attached", timeout=10000)
+        await company_item.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+        await page.wait_for_timeout(1000)
+        await company_item.evaluate("element => element.click()")
+        await page.wait_for_timeout(4000)
+    
+    delete_button = (
+        page.locator("text='Delete'")
+        .or_(page.locator("text='Delete Company'"))
+        .or_(page.locator("button:has-text('Delete')"))
+        .first
+    )
+    await delete_button.wait_for(state="attached", timeout=10000)
+    await delete_button.evaluate("element => { element.scrollIntoView({ behavior: 'smooth', block: 'center' }); }")
+    await page.wait_for_timeout(1000)
+    await delete_button.evaluate("element => element.click()")
+    await page.wait_for_timeout(2000)
+    
+    # Handle confirmation
+    try:
+        confirm_button = (
+            page.locator("text='Confirm'")
+            .or_(page.locator("text='OK'"))
+            .or_(page.locator("text='Yes'"))
+            .or_(page.locator("button:has-text('Confirm')"))
+            .first
+        )
+        if await confirm_button.is_visible(timeout=2000):
+            await confirm_button.click()
+            await page.wait_for_timeout(2000)
+    except:
+        pass
+    
+    await page.wait_for_timeout(5000)
+    
+    # Verify DELETE
+    for attempt in range(max_wait):
+        await page.wait_for_timeout(1000)
+        get_response = await page.request.get(f"http://localhost:8000/companies/{company_id}")
+        if get_response.status == 404:
+            break
+        if attempt == max_wait - 1:
+            await page.screenshot(path="test_full_crud_delete_failed.png")
+            raise AssertionError(f"Company should be deleted. Status: {get_response.status}")
 

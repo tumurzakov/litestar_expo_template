@@ -4,4 +4,4 @@ alwaysApply: true
 
 * Project deployed to docker-compose
 * Never make fallbacks!
-* Don't reload flutter-dev, there is hot reload!
+* Don't reload expo, there is hot reload!

@@ -1,70 +1,51 @@
-# TimCRM Flutter Client
+# TimCRM Client (Expo)
 
-Flutter mobile application for TimCRM using the generated OpenAPI Dart client.
+React Native client built with Expo and TypeScript.
 
 ## Setup
 
-1. Install Flutter dependencies:
+1. Install dependencies:
 ```bash
-cd client
-flutter pub get
+npm install
 ```
 
-2. Make sure the backend API is running on `http://localhost:8000`
-
-3. Run the app:
+2. Generate TypeScript API client:
 ```bash
-flutter run
+cd ../backend/openapi
+./generate_typescript_client.sh
 ```
 
-## Features
-
-- **Company Management**: Create, read, update, and delete companies
-- **Pagination**: Load companies with pagination support
-- **Pull to Refresh**: Refresh the company list
-- **Load More**: Load additional pages of companies
-
-## Project Structure
-
-```
-lib/
-├── generated/
-│   └── api/              # Auto-generated OpenAPI client
-├── models/               # Domain models
-├── providers/            # State management (Provider pattern)
-├── screens/              # UI screens
-│   ├── company_list_screen.dart
-│   ├── company_detail_screen.dart
-│   └── company_form_screen.dart
-└── services/             # API service layer
-    └── api_service.dart
-```
-
-## Regenerating API Client
-
-When the backend API changes, regenerate the Dart client:
-
+3. Start development server:
 ```bash
-cd ../backend
-./openapi/generate_dart_client.sh
+npm start
 ```
 
-Then update dependencies in Flutter:
+## Development
 
+- `npm start` - Start Expo dev server
+- `npm run web` - Run on web
+- `npm run android` - Run on Android
+- `npm run ios` - Run on iOS
+
+## API Client
+
+The TypeScript API client is generated from OpenAPI specification and located in `src/generated/api/`.
+
+To regenerate the client:
 ```bash
-cd ../client
-flutter pub get
+cd ../backend/openapi
+./generate_typescript_client.sh
 ```
 
-## API Service
+## Docker
 
-The `ApiService` class wraps the generated OpenAPI client and provides:
-- Type-safe API calls
-- Error handling
-- Pagination support
-- Model conversion (from generated models to app models)
+### Development
+```bash
+docker-compose up expo-dev
+```
 
-## State Management
+### Production
+```bash
+docker-compose up frontend
+```
 
-The app uses the Provider pattern for state management:
-- `CompanyProvider`: Manages company list state, loading, errors, and pagination
