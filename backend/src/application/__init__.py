@@ -1,0 +1,2 @@
+"""Application layer - CQRS implementation."""
+

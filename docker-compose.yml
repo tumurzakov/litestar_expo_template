@@ -1,0 +1,120 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: timcrm_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: timcrm
+      MYSQL_USER: timcrm_user
+      MYSQL_PASSWORD: timcrm_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - timcrm_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  eventstore:
+    image: eventstore/eventstore:latest
+    container_name: timcrm_eventstore
+    environment:
+      EVENTSTORE_CLUSTER_SIZE: 1
+      EVENTSTORE_RUN_PROJECTIONS: All
+      EVENTSTORE_START_STANDARD_PROJECTIONS: true
+      EVENTSTORE_INSECURE: true
+      EVENTSTORE_ENABLE_ATOM_PUB_OVER_HTTP: true
+      EVENTSTORE_LOG_LEVEL: Debug
+      EVENTSTORE_LOG: "/var/log/eventstore"
+    ports:
+      - "2113:2113"  # HTTP
+      - "1113:1113"  # TCP
+    volumes:
+      - eventstore_data:/var/lib/eventstore
+    networks:
+      - timcrm_network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:2113/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: timcrm_backend
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: timcrm
+      MYSQL_USER: timcrm_user
+      MYSQL_PASSWORD: timcrm_password
+      EVENTSTORE_HOST: eventstore
+      EVENTSTORE_PORT: 2113
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/alembic:/app/alembic
+      - ./backend/alembic.ini:/app/alembic.ini
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eventstore:
+        condition: service_started
+    networks:
+      - timcrm_network
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Flutter dev server (internal, not exposed directly)
+  flutter-dev:
+    build:
+      context: ./client
+      dockerfile: Dockerfile.dev
+    container_name: timcrm_flutter_dev
+    volumes:
+      - ./client/lib:/app/lib
+      - ./client/pubspec.yaml:/app/pubspec.yaml
+      - ./client/pubspec.lock:/app/pubspec.lock
+      - ./client/web:/app/web
+      - ./client/lib/generated:/app/lib/generated
+    networks:
+      - timcrm_network
+    environment:
+      - FLUTTER_WEB_PORT=80
+      - FLUTTER_WEB_HOSTNAME=0.0.0.0
+    ports:
+      - "80:8080"
+
+  # Nginx reverse proxy for Flutter dev server + API
+  frontend:
+    image: nginx:alpine
+    container_name: timcrm_frontend
+    volumes:
+      - ./client/nginx-dev.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - flutter-dev
+    networks:
+      - timcrm_network
+    ports:
+      - "8080:80"
+
+volumes:
+  mysql_data:
+  eventstore_data:
+
+networks:
+  timcrm_network:
+    driver: bridge
+

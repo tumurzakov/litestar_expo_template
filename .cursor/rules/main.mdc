@@ -1,0 +1,7 @@
+---
+alwaysApply: true
+---
+
+* Project deployed to docker-compose
+* Never make fallbacks!
+* Don't reload flutter-dev, there is hot reload!
