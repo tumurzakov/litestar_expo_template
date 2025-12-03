@@ -49,3 +49,14 @@ docker-compose.override.yml
 .DS_Store
 Thumbs.db
 
+# Build artifacts
+*.apk
+*.aab
+*.ipa
+build-*.apk
+build-*.aab
+build-*.ipa
+*.app
+*.dmg
+*.pkg
+
