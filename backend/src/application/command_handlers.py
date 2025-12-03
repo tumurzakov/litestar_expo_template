@@ -22,12 +22,7 @@ class CompanyRepository(Protocol):
         ...
 
 
-class EventStore(Protocol):
-    """Protocol for event store."""
-    
-    async def save_events(self, aggregate_id: UUID, events: list) -> None:
-        """Save events to event store."""
-        ...
+from ..infrastructure.event_store_protocol import EventStore
 
 
 class CreateCompanyCommandHandler:

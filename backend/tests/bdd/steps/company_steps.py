@@ -13,28 +13,14 @@ from src.application.query_handlers import (
     GetCompanyQueryHandler,
     ListCompaniesQueryHandler
 )
-from src.infrastructure.database import Database
 from src.infrastructure.company_repository import CompanyRepository
-from src.infrastructure.event_store import EventStoreRepository
+from pytest_cake_fixtures import with_cake_fixtures_sync
 
 
 @pytest.fixture
-def database():
-    """Create database connection."""
-    connection_string = "mysql+pymysql://timcrm_user:timcrm_password@localhost:3306/timcrm"
-    return Database(connection_string)
-
-
-@pytest.fixture
-def company_repository(database):
+def company_repository(database, event_store):
     """Create company repository."""
-    return CompanyRepository(database)
-
-
-@pytest.fixture
-def event_store():
-    """Create EventStore repository."""
-    return EventStoreRepository(host="localhost", port=2113)
+    return CompanyRepository(database, event_store)
 
 
 @pytest.fixture
@@ -69,6 +55,7 @@ def context():
 
 
 @given("the system is ready")
+@with_cake_fixtures_sync(["companies", "domain_events"], mode="schema_only")
 def system_ready():
     """System is ready."""
     pass

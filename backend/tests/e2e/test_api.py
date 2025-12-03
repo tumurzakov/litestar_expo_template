@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.async_api import async_playwright, APIRequestContext
 import json
 from uuid import UUID, uuid4
-from src.infrastructure.event_store import EventStoreRepository
+from src.infrastructure.event_store_db import EventStoreDBRepository
 from pytest_cake_fixtures import with_cake_fixtures
 from dotenv import load_dotenv
 
@@ -26,12 +26,12 @@ async def event_store():
     """Create EventStore repository for reading events."""
     host = os.getenv("EVENTSTORE_HOST", "localhost")
     port = int(os.getenv("EVENTSTORE_PORT", "2113"))
-    return EventStoreRepository(host=host, port=port)
+    return EventStoreDBRepository(host=host, port=port)
 
 
 @pytest.mark.asyncio
 @with_cake_fixtures(["companies"], mode="schema_only")
-async def test_create_company(api_context: APIRequestContext, event_store: EventStoreRepository):
+async def test_create_company(api_context: APIRequestContext, event_store: EventStoreDBRepository):
     """Test creating a company and verify event is created."""
     import time
     import asyncio
@@ -148,7 +148,7 @@ async def test_list_companies(api_context: APIRequestContext):
         ]
     }
 )
-async def test_update_company(api_context: APIRequestContext, event_store: EventStoreRepository):
+async def test_update_company(api_context: APIRequestContext, event_store: EventStoreDBRepository):
     """Test updating a company and verify event is created."""
     # Use pre-created company from records
     company_id_str = "550e8400-e29b-41d4-a716-446655440000"
@@ -210,7 +210,7 @@ async def test_update_company(api_context: APIRequestContext, event_store: Event
         ]
     }
 )
-async def test_delete_company(api_context: APIRequestContext, event_store: EventStoreRepository):
+async def test_delete_company(api_context: APIRequestContext, event_store: EventStoreDBRepository):
     """Test deleting a company and verify event is created."""
     company_id_str = "55555555-5555-5555-5555-555555555555"
     company_id = UUID(company_id_str)

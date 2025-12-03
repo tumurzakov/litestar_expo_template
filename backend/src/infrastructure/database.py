@@ -1,5 +1,5 @@
 """MySQL database setup."""
-from sqlalchemy import create_engine, Column, String
+from sqlalchemy import create_engine, Column, String, Text, DateTime, func
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.dialects.mysql import CHAR

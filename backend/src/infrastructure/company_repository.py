@@ -1,19 +1,12 @@
 """Company repository implementation."""
 from uuid import UUID
-from typing import List, Optional, Protocol
+from typing import List, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from ..domain.company import Company
 from .database import CompanyTable, Database
-
-
-class EventStore(Protocol):
-    """Protocol for event store."""
-    
-    async def save_events(self, aggregate_id: UUID, events: list) -> None:
-        """Save events to event store."""
-        ...
+from .event_store_protocol import EventStore
 
 
 class CompanyRepository:

@@ -1,7 +1,8 @@
 """Infrastructure dependency providers (database, event store, etc.)."""
 import os
 from ..infrastructure.database import Database
-from ..infrastructure.event_store import EventStoreRepository
+from ..infrastructure.event_store_mysql import EventStoreMySQLRepository
+from ..infrastructure.event_store_protocol import EventStore
 
 
 def provide_database() -> Database:
@@ -16,9 +17,7 @@ def provide_database() -> Database:
     return Database(connection_string)
 
 
-def provide_event_store() -> EventStoreRepository:
-    """Provide EventStore repository instance."""
-    host = os.getenv("EVENTSTORE_HOST", "localhost")
-    port = int(os.getenv("EVENTSTORE_PORT", "2113"))
-    return EventStoreRepository(host=host, port=port)
+def provide_event_store(database: Database) -> EventStore:
+    """Provide EventStore repository instance (MySQL implementation)."""
+    return EventStoreMySQLRepository(database)
 
