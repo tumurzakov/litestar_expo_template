@@ -1,8 +1,9 @@
 """Protocol for event store repositories."""
-from typing import Protocol, List
+from typing import Protocol, List, runtime_checkable
 from uuid import UUID
 
 
+@runtime_checkable
 class EventStore(Protocol):
     """Protocol for event store repositories."""
     
