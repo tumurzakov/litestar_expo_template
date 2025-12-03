@@ -73,13 +73,16 @@ export default function CompanyListScreen({ navigation }: CompanyListScreenProps
 
   const renderCompany = ({ item }: { item: CompanyResponse }) => (
     <TouchableOpacity
+      testID={`company-item-${item.id}`}
+      accessibilityLabel={`Company ${item.name}`}
+      accessibilityRole="button"
       style={styles.companyCard}
       onPress={() => navigation.navigate('CompanyDetail', { companyId: item.id })}
       activeOpacity={0.7}
     >
       <View style={styles.cardContent}>
         <View style={styles.companyInfo}>
-          <Text style={styles.companyName}>{item.name}</Text>
+          <Text testID={`company-name-${item.id}`} style={styles.companyName}>{item.name}</Text>
           <Text style={styles.companyId}>{item.id.slice(0, 8)}...</Text>
         </View>
         <Text style={styles.chevron}>›</Text>
@@ -100,7 +103,13 @@ export default function CompanyListScreen({ navigation }: CompanyListScreenProps
     return (
       <View style={styles.centerContainer}>
         <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={() => loadCompanies(1)}>
+        <TouchableOpacity
+          testID="retry-button"
+          accessibilityLabel="Retry Button"
+          accessibilityRole="button"
+          style={styles.retryButton}
+          onPress={() => loadCompanies(1)}
+        >
           <Text style={styles.retryButtonText}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -112,6 +121,8 @@ export default function CompanyListScreen({ navigation }: CompanyListScreenProps
       {/* Search Bar */}
       <View style={styles.searchContainer}>
         <TextInput
+          testID="company-search-input"
+          accessibilityLabel="Search Companies Input"
           style={styles.searchInput}
           placeholder="Search companies..."
           placeholderTextColor="#9CA3AF"
@@ -147,6 +158,9 @@ export default function CompanyListScreen({ navigation }: CompanyListScreenProps
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No companies found</Text>
             <TouchableOpacity
+              testID="create-company-button-empty"
+              accessibilityLabel="Create Company Button"
+              accessibilityRole="button"
               style={styles.addButton}
               onPress={() => navigation.navigate('CompanyForm')}
             >
@@ -281,11 +295,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
+    // Ensure button is visible for Playwright
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   addButtonText: {
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '500',
+    textAlign: 'center',
   },
   footerLoader: {
     marginVertical: 24,

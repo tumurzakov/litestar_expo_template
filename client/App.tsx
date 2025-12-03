@@ -45,6 +45,9 @@ export default function App() {
             title: 'Companies',
             headerRight: () => (
               <TouchableOpacity
+                testID="header-add-button"
+                accessibilityLabel="Add Company Button"
+                accessibilityRole="button"
                 style={styles.addButton}
                 onPress={() => navigation.navigate('CompanyForm')}
               >
@@ -79,10 +82,15 @@ const styles = StyleSheet.create({
     marginRight: 8,
     paddingHorizontal: 12,
     paddingVertical: 6,
+    // Ensure button is visible for Playwright
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   addButtonText: {
     color: '#111827',
     fontSize: 15,
     fontWeight: '500',
+    textAlign: 'center',
   },
 });

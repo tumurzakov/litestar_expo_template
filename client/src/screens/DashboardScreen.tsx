@@ -45,12 +45,18 @@ export default function DashboardScreen({ navigation }: DashboardScreenProps) {
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsContainer}>
           <TouchableOpacity
+            testID="dashboard-create-company-button"
+            accessibilityLabel="Create Company Button"
+            accessibilityRole="button"
             style={styles.actionButton}
             onPress={() => navigation.navigate('CompanyForm')}
           >
             <Text style={styles.actionButtonText}>Create Company</Text>
           </TouchableOpacity>
           <TouchableOpacity
+            testID="dashboard-view-companies-button"
+            accessibilityLabel="View All Companies Button"
+            accessibilityRole="button"
             style={[styles.actionButton, styles.actionButtonSecondary]}
             onPress={() => navigation.navigate('CompanyList')}
           >

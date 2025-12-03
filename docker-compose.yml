@@ -3,14 +3,16 @@ services:
     image: mysql:8.0
     container_name: timcrm_mysql
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: timcrm
-      MYSQL_USER: timcrm_user
-      MYSQL_PASSWORD: timcrm_password
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     ports:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
+      # Initialize test database on first startup
+      - ./backend/init-test-db.sql:/docker-entrypoint-initdb.d/01-init-test-db.sql:ro
     networks:
       - timcrm_network
     healthcheck:
@@ -49,13 +51,15 @@ services:
       dockerfile: Dockerfile
     container_name: timcrm_backend
     environment:
-      MYSQL_HOST: mysql
-      MYSQL_PORT: 3306
-      MYSQL_DATABASE: timcrm
-      MYSQL_USER: timcrm_user
-      MYSQL_PASSWORD: timcrm_password
-      EVENTSTORE_HOST: eventstore
-      EVENTSTORE_PORT: 2113
+      MYSQL_HOST: ${MYSQL_HOST}
+      MYSQL_PORT: ${MYSQL_PORT}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      # Test database (created automatically by MySQL init script)
+      MYSQL_DATABASE_TEST: ${MYSQL_DATABASE_TEST}
+      EVENTSTORE_HOST: ${EVENTSTORE_HOST}
+      EVENTSTORE_PORT: ${EVENTSTORE_PORT}
     volumes:
       - ./backend/src:/app/src
       - ./backend/alembic:/app/alembic
@@ -68,7 +72,7 @@ services:
     networks:
       - timcrm_network
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8000/health"]
       interval: 10s
@@ -93,7 +97,7 @@ services:
     networks:
       - timcrm_network
     environment:
-      - EXPO_PUBLIC_API_URL=http://localhost:8080/api
+      - EXPO_PUBLIC_API_URL=${EXPO_PUBLIC_API_URL}
     expose:
       - "8081"
 
@@ -109,7 +113,7 @@ services:
     networks:
       - timcrm_network
     ports:
-      - "8080:80"
+      - "${FRONTEND_PORT:-8080}:80"
 
 volumes:
   mysql_data:

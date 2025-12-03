@@ -84,7 +84,7 @@ export default function CompanyDetailScreen({ navigation, route }: CompanyDetail
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>{company.name}</Text>
+        <Text testID="company-detail-name" style={styles.headerTitle}>{company.name}</Text>
         <Text style={styles.headerSubtitle}>Company Details</Text>
       </View>
 
@@ -92,18 +92,21 @@ export default function CompanyDetailScreen({ navigation, route }: CompanyDetail
       <View style={styles.infoCard}>
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Company Name</Text>
-          <Text style={styles.infoValue}>{company.name}</Text>
+          <Text testID="company-name-value" style={styles.infoValue}>{company.name}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Company ID</Text>
-          <Text style={styles.infoValue}>{company.id}</Text>
+          <Text testID="company-id-value" style={styles.infoValue}>{company.id}</Text>
         </View>
       </View>
 
       {/* Actions */}
       <View style={styles.actionsContainer}>
         <TouchableOpacity
+          testID="edit-company-button"
+          accessibilityLabel="Edit Company Button"
+          accessibilityRole="button"
           style={styles.editButton}
           onPress={() => navigation.navigate('CompanyForm', { companyId: company.id })}
           disabled={deleting}
@@ -111,6 +114,9 @@ export default function CompanyDetailScreen({ navigation, route }: CompanyDetail
           <Text style={styles.editButtonText}>Edit Company</Text>
         </TouchableOpacity>
         <TouchableOpacity
+          testID="delete-company-button"
+          accessibilityLabel="Delete Company Button"
+          accessibilityRole="button"
           style={styles.deleteButton}
           onPress={handleDelete}
           disabled={deleting}
@@ -202,21 +208,31 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
+    // Ensure button is visible for Playwright
+    minHeight: 44,
+    minWidth: 120,
   },
   editButtonText: {
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '500',
+    textAlign: 'center',
   },
   deleteButton: {
     backgroundColor: '#DC2626',
     paddingVertical: 14,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
+    // Ensure button is visible for Playwright
+    minHeight: 44,
+    minWidth: 120,
   },
   deleteButtonText: {
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '500',
+    textAlign: 'center',
   },
 });

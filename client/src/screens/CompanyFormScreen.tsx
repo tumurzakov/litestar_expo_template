@@ -82,6 +82,8 @@ export default function CompanyFormScreen({ navigation, route }: CompanyFormScre
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        // Ensure content is accessible
+        accessibilityLabel="Company Form"
       >
         {/* Header */}
         <View style={styles.header}>
@@ -98,6 +100,8 @@ export default function CompanyFormScreen({ navigation, route }: CompanyFormScre
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Company Name</Text>
             <TextInput
+              testID="company-name-input"
+              accessibilityLabel="Company Name Input"
               style={styles.input}
               value={name}
               onChangeText={setName}
@@ -108,9 +112,15 @@ export default function CompanyFormScreen({ navigation, route }: CompanyFormScre
           </View>
 
           <TouchableOpacity
+            testID={isEdit ? "update-company-button" : "create-company-button"}
+            accessibilityLabel={isEdit ? "Update Company Button" : "Create Company Button"}
+            accessibilityRole="button"
             style={[styles.submitButton, loading && styles.submitButtonDisabled]}
             onPress={handleSubmit}
             disabled={loading}
+            // Web-specific props for better Playwright visibility
+            accessible={true}
+            accessibilityState={{ disabled: loading }}
           >
             {loading ? (
               <ActivityIndicator color="#FFFFFF" />
@@ -200,6 +210,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
+    // Ensure button is visible for Playwright - minimum touch target size
+    minHeight: 44,
+    minWidth: 120,
   },
   submitButtonDisabled: {
     opacity: 0.6,
@@ -208,5 +222,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '500',
+    textAlign: 'center',
   },
 });
