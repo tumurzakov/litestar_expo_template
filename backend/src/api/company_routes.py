@@ -1,6 +1,7 @@
 """Company API routes."""
 from uuid import UUID
 from litestar import Router, post, get, put, delete
+from litestar.di import Provide
 from litestar.exceptions import NotFoundException
 from litestar.status_codes import HTTP_201_CREATED, HTTP_200_OK, HTTP_204_NO_CONTENT
 
@@ -22,36 +23,16 @@ from ..application.query_handlers import (
     GetCompanyQueryHandler,
     ListCompaniesQueryHandler
 )
-from ..infrastructure.database import Database
 from ..infrastructure.company_repository import CompanyRepository
-from ..infrastructure.event_store import EventStoreRepository
-
-
-def get_database() -> Database:
-    """Get database instance."""
-    import os
-    
-    host = os.getenv("MYSQL_HOST", "localhost")
-    port = int(os.getenv("MYSQL_PORT", "3306"))
-    database = os.getenv("MYSQL_DATABASE", "timcrm")
-    user = os.getenv("MYSQL_USER", "timcrm_user")
-    password = os.getenv("MYSQL_PASSWORD", "timcrm_password")
-    
-    connection_string = f"mysql+pymysql://{user}:{password}@{host}:{port}/{database}"
-    return Database(connection_string)
-
-
-def get_company_repository() -> CompanyRepository:
-    """Get company repository instance."""
-    return CompanyRepository(get_database(), get_event_store())
-
-
-def get_event_store() -> EventStoreRepository:
-    """Get EventStore repository instance."""
-    import os
-    host = os.getenv("EVENTSTORE_HOST", "localhost")
-    port = int(os.getenv("EVENTSTORE_PORT", "2113"))
-    return EventStoreRepository(host=host, port=port)
+from ..di.infrastructure import provide_database, provide_event_store
+from ..di.company import (
+    provide_company_repository,
+    provide_create_company_handler,
+    provide_update_company_handler,
+    provide_delete_company_handler,
+    provide_get_company_handler,
+    provide_list_companies_handler,
+)
 
 
 @post(
@@ -61,14 +42,13 @@ def get_event_store() -> EventStoreRepository:
     summary="Create a new company",
     description="Creates a new company and returns no content on success"
 )
-async def create_company(data: CreateCompanyRequest) -> None:
+async def create_company(
+    data: CreateCompanyRequest,
+    create_company_handler: CreateCompanyCommandHandler
+) -> None:
     """Create a new company."""
-    repository = get_company_repository()
-    event_store = get_event_store()
-    command_handler = CreateCompanyCommandHandler(repository, event_store)
-    
     command = CreateCompanyCommand(name=data.name)
-    await command_handler.handle(command)
+    await create_company_handler.handle(command)
     
 
 @get(
@@ -77,13 +57,13 @@ async def create_company(data: CreateCompanyRequest) -> None:
     summary="Get a company by ID",
     description="Retrieves a company by its unique identifier"
 )
-async def get_company(company_id: UUID) -> CompanyResponse:
+async def get_company(
+    company_id: UUID,
+    get_company_handler: GetCompanyQueryHandler
+) -> CompanyResponse:
     """Get a company by ID."""
-    repository = get_company_repository()
-    query_handler = GetCompanyQueryHandler(repository)
-    
     query = GetCompanyQuery(company_id=company_id)
-    company = await query_handler.handle(query)
+    company = await get_company_handler.handle(query)
     
     if not company:
         raise NotFoundException(f"Company with ID {company_id} not found")
@@ -98,6 +78,8 @@ async def get_company(company_id: UUID) -> CompanyResponse:
     description="Retrieves a paginated list of all companies"
 )
 async def list_companies(
+    list_companies_handler: ListCompaniesQueryHandler,
+    repository: CompanyRepository,
     page: int = 1,
     page_size: int = 20
 ) -> CompanyListResponse:
@@ -111,11 +93,9 @@ async def list_companies(
         page_size = 100
     
     pagination = PaginationParams(page=page, page_size=page_size)
-    repository = get_company_repository()
-    query_handler = ListCompaniesQueryHandler(repository)
     
     query = ListCompaniesQuery(limit=pagination.limit, offset=pagination.offset)
-    companies = await query_handler.handle(query)
+    companies = await list_companies_handler.handle(query)
     total = await repository.count_companies()
     
     return CompanyListResponse.create(
@@ -137,15 +117,12 @@ async def list_companies(
 )
 async def update_company(
     company_id: UUID,
-    data: UpdateCompanyRequest
+    data: UpdateCompanyRequest,
+    update_company_handler: UpdateCompanyCommandHandler
 ) -> None:
     """Update a company."""
-    repository = get_company_repository()
-    event_store = get_event_store()
-    command_handler = UpdateCompanyCommandHandler(repository, event_store)
-    
     command = UpdateCompanyCommand(company_id=company_id, name=data.name)
-    await command_handler.handle(command)
+    await update_company_handler.handle(command)
     
 
 @delete(
@@ -155,16 +132,19 @@ async def update_company(
     summary="Delete a company",
     description="Deletes a company by its unique identifier"
 )
-async def delete_company(company_id: UUID) -> None:
+async def delete_company(
+    company_id: UUID,
+    delete_company_handler: DeleteCompanyCommandHandler
+) -> None:
     """Delete a company."""
-    repository = get_company_repository()
-    event_store = get_event_store()
-    command_handler = DeleteCompanyCommandHandler(repository, event_store)
-    
     try:
-        await command_handler.handle(company_id)
+        await delete_company_handler.handle(company_id)
     except ValueError:
         raise NotFoundException(f"Company with ID {company_id} not found")
+
+# =============================================================================
+# Router with all dependencies registered
+# =============================================================================
 
 company_router = Router(
     path="/",
@@ -174,6 +154,20 @@ company_router = Router(
         list_companies,
         update_company,
         delete_company
-    ]
+    ],
+    dependencies={
+        # Base dependencies
+        "database": Provide(provide_database, sync_to_thread=False),
+        "event_store": Provide(provide_event_store, sync_to_thread=False),
+        # Repository (depends on database and event_store)
+        "repository": Provide(provide_company_repository, sync_to_thread=False),
+        # Command handlers
+        "create_company_handler": Provide(provide_create_company_handler, sync_to_thread=False),
+        "update_company_handler": Provide(provide_update_company_handler, sync_to_thread=False),
+        "delete_company_handler": Provide(provide_delete_company_handler, sync_to_thread=False),
+        # Query handlers
+        "get_company_handler": Provide(provide_get_company_handler, sync_to_thread=False),
+        "list_companies_handler": Provide(provide_list_companies_handler, sync_to_thread=False),
+    }
 )
 

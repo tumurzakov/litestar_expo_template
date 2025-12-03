@@ -4,14 +4,5 @@
 services:
   backend:
     environment:
-      # Override to use test database instead of production
-      MYSQL_DATABASE: ${MYSQL_DATABASE_TEST}
-      # Use mysql service name in Docker network (not localhost)
-      MYSQL_HOST: mysql
-      MYSQL_PORT: ${MYSQL_PORT}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      MYSQL_DATABASE_TEST: ${MYSQL_DATABASE_TEST}
-      EVENTSTORE_HOST: ${EVENTSTORE_HOST}
-      EVENTSTORE_PORT: ${EVENTSTORE_PORT}
-
+      # Override MYSQL_DATABASE to use test database
+      MYSQL_DATABASE: ${MYSQL_DATABASE_TEST:-timcrm_test}

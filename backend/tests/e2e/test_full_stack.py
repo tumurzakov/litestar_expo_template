@@ -7,7 +7,7 @@ from playwright.async_api import Page, async_playwright
 
 # Add tests/e2e to path for imports
 sys.path.insert(0, os.path.dirname(__file__))
-from database_fixtures import with_tables_from_production
+from pytest_cake_fixtures import with_cake_fixtures
 
 
 @pytest.fixture(scope="function")
@@ -82,7 +82,7 @@ async def test_homepage_loads(page: Page):
 
 
 @pytest.mark.asyncio
-@with_tables_from_production(["companies"], mode="schema_only")
+@with_cake_fixtures(["companies"], mode="schema_only")
 async def test_create_company(page: Page):
     """Test creating a company through the UI."""
     await wait_for_expo_app(page)

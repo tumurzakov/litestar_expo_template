@@ -6,25 +6,33 @@ import os
 import asyncio
 import sys
 import requests
+import logging
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env.test file if it exists
-backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-env_test_file = os.path.join(backend_dir, ".env.test")
-if os.path.exists(env_test_file):
-    load_dotenv(env_test_file, override=True)
-    print(f"[TEST CONFIG] Loaded database config from {env_test_file}")
-else:
-    print(f"[TEST CONFIG] Warning: .env.test not found at {env_test_file}, using environment variables")
+# Configure logging for pytest_cake_fixtures
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
+# Set specific logger for pytest_cake_fixtures to DEBUG
+pytest_cake_fixtures_logger = logging.getLogger('pytest_cake_fixtures')
+pytest_cake_fixtures_logger.setLevel(logging.DEBUG)
 
-# Set test database environment variable if not set
-if "MYSQL_DATABASE_TEST" not in os.environ:
-    os.environ["MYSQL_DATABASE_TEST"] = "timcrm_test"
+# Load .env file from project root
+backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+project_root = os.path.dirname(backend_dir)  # Корень проекта (timcrm)
+env_file = os.path.join(project_root, ".env.test")  # .env.test в корне проекта
+
+if os.path.exists(env_file):
+    load_dotenv(env_file, override=True)
+    print(f"[TEST CONFIG] Loaded database config from {env_file}")
+else:
+    print(f"[TEST CONFIG] Warning: .env.test not found at {env_file}, using environment variables")
 
 # Add backend src to path for imports
 sys.path.insert(0, os.path.join(backend_dir, "src"))
-
 
 def get_db_config():
     """Get database configuration from environment variables."""

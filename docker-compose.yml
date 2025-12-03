@@ -2,11 +2,7 @@ services:
   mysql:
     image: mysql:8.0
     container_name: timcrm_mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    env_file: .env
     ports:
       - "3306:3306"
     volumes:
@@ -50,16 +46,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: timcrm_backend
-    environment:
-      MYSQL_HOST: ${MYSQL_HOST}
-      MYSQL_PORT: ${MYSQL_PORT}
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      # Test database (created automatically by MySQL init script)
-      MYSQL_DATABASE_TEST: ${MYSQL_DATABASE_TEST}
-      EVENTSTORE_HOST: ${EVENTSTORE_HOST}
-      EVENTSTORE_PORT: ${EVENTSTORE_PORT}
+    env_file: .env
     volumes:
       - ./backend/src:/app/src
       - ./backend/alembic:/app/alembic
