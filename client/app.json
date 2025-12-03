@@ -40,7 +40,10 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "apiUrl": "/api"
+      "apiUrl": "/api",
+      "eas": {
+        "projectId": "d39f8a0a-7dae-4a6d-b155-d30fbdb4ff6f"
+      }
     }
   }
 }
